@@ -20,15 +20,15 @@
         <!--These properties will control the generated PluginInfo. Version is also used by various parts of the build system.-->
         <BepInExPluginGuid>ReaperBalance</BepInExPluginGuid>
         <BepInExPluginName>ReaperBalance</BepInExPluginName>
-        <Version>0.2.3</Version>
+        <Version>0.2.4</Version>
     </PropertyGroup>
 
     <ItemGroup>
         <PackageReference Include="BepInEx.Analyzers" Version="1.*" PrivateAssets="all" />
-        <PackageReference Include="BepInEx.Core" Version="5.*" />
+        <PackageReference Include="BepInEx.Core" Version="5.4.21" />
         <PackageReference Include="BepInEx.PluginInfoProps" Version="2.*" />
-        <PackageReference Include="Silksong.GameLibs" Version="1.0.2-silksong1.0.28561" />
-        <PackageReference Include="UnityEngine.Modules" Version="6000.0.50" IncludeAssets="compile" />
+        <PackageReference Include="Silksong.GameLibs" Version="1.2.0-silksong1.0.30000" />
+        <PackageReference Include="UnityEngine.Modules" Version="6000.0.61" IncludeAssets="compile" />
     </ItemGroup>
 
     <ItemGroup>
@@ -55,13 +55,19 @@
     <Target Condition="'$(Configuration)|$(Platform)' == 'Release|AnyCPU'" Name="PackageMod" AfterTargets="Build">
         <PropertyGroup>
             <ExportFolder>bin/Publish</ExportFolder>
+            <!-- Nexus 包可直接解压到 BepInEx/plugins。 -->
+            <NexusDir>$(IntermediateOutputPath)nexus</NexusDir>
+            <ThunderstoreDir>$(IntermediateOutputPath)archive</ThunderstoreDir>
         </PropertyGroup>
-
-        <!-- Create Release package -->
-        <RemoveDir Directories="$(IntermediateOutputPath)/archive" />
+        <RemoveDir Directories="$(NexusDir);$(ThunderstoreDir)" />
         <MakeDir Directories="$(ExportFolder)" />
-        <Copy SourceFiles="@(Binaries)" DestinationFolder="$(IntermediateOutputPath)/archive" />
-        <ZipDirectory SourceDirectory="$(IntermediateOutputPath)/archive" DestinationFile="$(ExportFolder)/$(TargetName).zip" Overwrite="True" />
-
+        <Copy SourceFiles="$(TargetPath);LICENSE.md;CHANGELOG.md" DestinationFolder="$(NexusDir)/$(TargetName)" />
+        <Copy SourceFiles="docs/README.player.md" DestinationFiles="$(NexusDir)/$(TargetName)/README.md" />
+        <ItemGroup>
+            <ReleaseFiles Include="$(NexusDir)/$(TargetName)/*;icon.png;manifest.json" />
+        </ItemGroup>
+        <Copy SourceFiles="@(ReleaseFiles)" DestinationFolder="$(ThunderstoreDir)" />
+        <ZipDirectory SourceDirectory="$(ThunderstoreDir)" DestinationFile="$(ExportFolder)/$(TargetName).zip" Overwrite="True" />
+        <ZipDirectory SourceDirectory="$(NexusDir)" DestinationFile="$(ExportFolder)/$(TargetName)-$(Version)-NexusMods.zip" Overwrite="True" />
     </Target>
 </Project>

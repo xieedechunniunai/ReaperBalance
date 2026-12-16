@@ -17,6 +17,8 @@ namespace ReaperBalance.Source;
 public class Plugin : BaseUnityPlugin
 {
 
+    private static Plugin? _instance;
+    private bool _refreshQueued;
     private static Harmony _harmony = null!;
     private GameObject ReaperBalanceManager = null!;
     // 全局开关 - 控制是否启用Reaper平衡修改
@@ -24,6 +26,7 @@ public class Plugin : BaseUnityPlugin
     private ChangeReaper? _changeReaperComponent = null;
     // ReaperBalance配置变量
     public static ConfigEntry<bool> EnableReaperBalance { get; private set; } = null!;
+    public static ConfigEntry<KeyCode> ConfigPanelKey { get; private set; } = null!;
     public static ConfigEntry<bool> UseChinese { get; private set; } = null!;
     public static ConfigEntry<bool> EnableCrossSlash { get; private set; } = null!;
     public static ConfigEntry<bool> EnableSilkAttraction { get; private set; } = null!;
@@ -45,10 +48,12 @@ public class Plugin : BaseUnityPlugin
 
     private void Awake()
     {
+        _instance = this;
         Log.Init(Logger);
         SceneManager.activeSceneChanged += OnSceneChange;
         // 初始化配置
         InitializeConfig();
+        Config.SettingChanged += OnSettingChanged;
         // 从配置加载启用状态
         IsReaperBalanceEnabled = EnableReaperBalance.Value;
         _harmony = new Harmony(MyPluginInfo.PLUGIN_GUID);
@@ -68,6 +73,7 @@ public class Plugin : BaseUnityPlugin
             yield return new WaitForSeconds(1f);
         }
         CreateManager();
+        _refreshQueued = true;
     }
 
     private void OnSceneChange(Scene oldScene, Scene newScene)
@@ -79,20 +85,26 @@ public class Plugin : BaseUnityPlugin
             return;
         }
 
-        // Entering game from main menu (or menu intro): ensure manager/resources are ready.
-        if (oldScene.name == "Menu_Title")
-        {
-            EnsureAssetManagerInitialized();
-            RefreshReaperBalance("EnterGame", true);
-            return;
-        }
+        if (newScene.name == "Pre_Menu_Intro" || newScene.name == "Quit_To_Menu") return;
+        EnsureAssetManagerInitialized();
+        _refreshQueued = true;
+    }
 
-        // Normal scene change inside gameplay.
-        if (newScene.name != "Pre_Menu_Intro" || newScene.name != "Menu_Title")
-        {
-            EnsureAssetManagerInitialized();
-            RefreshReaperBalance("SceneChange", true);
-        }
+    // ModMenu、配置重载和内置面板共用同一入口。一次换装通常会连续触发三次通知。
+    private void OnSettingChanged(object sender, SettingChangedEventArgs args)
+    {
+        IsReaperBalanceEnabled = EnableReaperBalance.Value;
+        _refreshQueued = true;
+    }
+
+    private void LateUpdate()
+    {
+        if (!_refreshQueued || ReaperBalanceManager == null) return;
+        _refreshQueued = false;
+        string scene = SceneManager.GetActiveScene().name;
+        if (scene is "Menu_Title" or "Pre_Menu_Intro" or "Quit_To_Menu") return;
+        UpdateChangeReaperComponent();
+        _changeReaperComponent?.ApplyAllChanges();
     }
 
     /// <summary>
@@ -100,6 +112,7 @@ public class Plugin : BaseUnityPlugin
     /// </summary>
     private void CleanupOnMenuReturn()
     {
+        _refreshQueued = false;
         // Reset ChangeReaper component
         if (_changeReaperComponent != null)
         {
@@ -132,15 +145,21 @@ public class Plugin : BaseUnityPlugin
             assetManager = ReaperBalanceManager.AddComponent<AssetManager>();
         }
 
-        if (!assetManager.IsInitialized())
+        if (!assetManager.IsInitialized() || assetManager.HasMissingAssets())
         {
-            StartCoroutine(assetManager.Initialize());
+            assetManager.StartCoroutine(assetManager.Initialize());
         }
     }
 
     private void OnDestroy()
     {
-        _harmony.UnpatchSelf();
+        Config.SettingChanged -= OnSettingChanged;
+        SceneManager.activeSceneChanged -= OnSceneChange;
+        _instance = null;
+        IsReaperBalanceEnabled = false;
+        CleanupOnMenuReturn();
+        if (ReaperBalanceManager != null) Destroy(ReaperBalanceManager);
+        _harmony?.UnpatchSelf();
     }
 
     /// <summary>
@@ -151,6 +170,7 @@ public class Plugin : BaseUnityPlugin
         // 全局启用开关
         EnableReaperBalance = Config.Bind("General", "EnableReaperBalance", true,
             "是否启用Reaper平衡修改 (默认: true)");
+        ConfigPanelKey = Config.Bind("General", "ConfigPanelKey", KeyCode.F8, "配置面板快捷键，None 表示关闭。");
         UseChinese = Config.Bind("General", "UseChinese", true,
             "是否使用中文菜单 (true=中文, false=English) (默认: true)");
         EnableCrossSlash = Config.Bind("General", "EnableCrossSlash", true,
@@ -189,16 +209,7 @@ public class Plugin : BaseUnityPlugin
         Log.Info("ReaperBalance配置已初始化");
     }
 
-    internal static Plugin? FindPlugin()
-    {
-        var plugins = Resources.FindObjectsOfTypeAll<Plugin>();
-        if (plugins != null && plugins.Length > 0)
-        {
-            return plugins[0];
-        }
-
-        return null;
-    }
+    internal static Plugin? FindPlugin() => _instance;
 
     private void CreateManager()
     {
@@ -226,17 +237,7 @@ public class Plugin : BaseUnityPlugin
     /// </summary>
     public void RefreshReaperBalance(string reason, bool forceConfig)
     {
-        if (ReaperBalanceManager == null)
-        {
-            return;
-        }
-
-        UpdateChangeReaperComponent();
-
-        if (forceConfig && _changeReaperComponent != null)
-        {
-            _changeReaperComponent.ApplyAllChanges(reason);
-        }
+        _refreshQueued = true;
     }
 
     /// <summary>

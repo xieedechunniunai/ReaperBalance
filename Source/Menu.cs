@@ -5,7 +5,7 @@ using UnityEngine;
 namespace ReaperBalance.Source;
 
 /// <summary>
-/// IMGUI-based in-game config panel (F6 to toggle).
+/// IMGUI-based in-game config panel (F8 by default).
 /// No ModMenu dependency required.
 /// </summary>
 internal sealed class ConfigUI : MonoBehaviour
@@ -16,7 +16,7 @@ internal sealed class ConfigUI : MonoBehaviour
 
     private void Update()
     {
-        if (Input.GetKeyDown(KeyCode.F6))
+        if (Plugin.ConfigPanelKey.Value != KeyCode.None && Input.GetKeyDown(Plugin.ConfigPanelKey.Value))
         {
             _showGui = !_showGui;
         }
@@ -40,14 +40,12 @@ internal sealed class ConfigUI : MonoBehaviour
         DrawToggle(
             Tr("启用收割者平衡", "Enable Reaper Balance"),
             Tr("启用或禁用收割者平衡修改。", "Enable or disable Reaper balance changes."),
-            Plugin.EnableReaperBalance,
-            onChanged: enabled => Plugin.ToggleReaperBalance(enabled));
+            Plugin.EnableReaperBalance);
 
         DrawToggle(
             Tr("启用十字斩", "Enable Cross Slash"),
             Tr("启用或禁用十字斩蓄力攻击。", "Enable or disable the Cross Slash heavy attack."),
-            Plugin.EnableCrossSlash,
-            onChanged: _ => RefreshPlugin("EnableCrossSlash"));
+            Plugin.EnableCrossSlash);
 
         GUILayout.Space(6f);
 
@@ -70,8 +68,7 @@ internal sealed class ConfigUI : MonoBehaviour
         DrawToggle(
             Tr("吸引小丝球", "Enable Silk Attraction"),
             Tr("收割模式下远距离吸引小丝球。", "Attract silk orbs from a distance in Reaper mode."),
-            Plugin.EnableSilkAttraction,
-            onChanged: _ => RefreshPlugin("EnableSilkAttraction"));
+            Plugin.EnableSilkAttraction);
 
         DrawFloatSlider(Tr("吸引范围",     "Collect Range"),         Plugin.CollectRange,        1.0f,   24.0f,    0.5f);
         DrawFloatSlider(Tr("吸引最大速度", "Collect Max Speed"),     Plugin.CollectMaxSpeed,     0.0f,   60.0f,    1.0f);
@@ -101,7 +98,7 @@ internal sealed class ConfigUI : MonoBehaviour
         GUILayout.Space(4f);
         var prevColor = GUI.color;
         GUI.color = new Color(0.55f, 0.55f, 0.55f);
-        GUILayout.Label(Tr("按 F6 打开/关闭配置面板", "Press F6 to open/close config panel"));
+        GUILayout.Label(Tr($"按 {Plugin.ConfigPanelKey.Value} 打开/关闭配置面板", $"Press {Plugin.ConfigPanelKey.Value} to open/close config panel"));
         GUI.color = prevColor;
 
         GUI.DragWindow(new Rect(0f, 0f, 10000f, 24f));
@@ -121,13 +118,12 @@ internal sealed class ConfigUI : MonoBehaviour
         GUILayout.EndHorizontal();
     }
 
-    private static void DrawToggle(string label, string description, ConfigEntry<bool> entry, Action<bool>? onChanged = null)
+    private static void DrawToggle(string label, string description, ConfigEntry<bool> entry)
     {
         bool next = GUILayout.Toggle(entry.Value, label);
         if (next != entry.Value)
         {
             entry.Value = next;
-            onChanged?.Invoke(next);
         }
         if (!string.IsNullOrEmpty(description))
         {
@@ -150,13 +146,7 @@ internal sealed class ConfigUI : MonoBehaviour
         if (Math.Abs(snapped - entry.Value) > 1e-6f)
         {
             entry.Value = snapped;
-            RefreshPlugin(label);
         }
-    }
-
-    private static void RefreshPlugin(string reason)
-    {
-        Plugin.FindPlugin()?.RefreshReaperBalance(reason, true);
     }
 
     private static void ApplyAndSave()

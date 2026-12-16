@@ -2,235 +2,191 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
+using ReaperBalance.Source.Behaviours;
 using UnityEngine;
-using UnityEngine.SceneManagement;
-using Object = UnityEngine.Object;
+using UnityEngine.AddressableAssets;
+using UnityEngine.ResourceManagement.AsyncOperations;
 
 namespace ReaperBalance.Source;
 
-/// <summary>
-/// 简化版资源管理器 - 从全局已加载的 AssetBundle 中获取资源
-/// </summary>
+/// <summary>丝球来自游戏全局池。十字斩在装备收割者且开关启用时单独申请。</summary>
 internal sealed class AssetManager : MonoBehaviour
 {
-    #region Fields
-    /// <summary>
-    /// 需要加载的资源名称列表
-    /// </summary>
-    private static readonly string[] RequiredAssets = {
-        "Song Knight CrossSlash Friendly",
-        "Reaper Silk Bundle",
-    };
-
-    /// <summary>
-    /// 已加载的全局资源缓存
-    /// </summary>
-    private readonly Dictionary<string, GameObject> _loadedAssets = new();
-
-    /// <summary>
-    /// AssetPool 中的缓存预制体
-    /// </summary>
-    private readonly Dictionary<string, GameObject> _cachedPrefabs = new();
-
-    /// <summary>
-    /// AssetPool GameObject
-    /// </summary>
+    private const string SilkName = "Reaper Silk Bundle";
+    private const string SilkPath = "Assets/Prefabs/Items/Reaper Silk Bundle.prefab";
+    private readonly HashSet<int> _inspectedSilkBundles = new();
     private GameObject _assetPool = null!;
+    private bool _initialized;
+    private bool _initializing;
+    private AsyncOperationHandle<GameObject> _crossSlashHandle;
+    private bool _loadingSlash;
+    private float _retryAt;
 
-    private bool _initialized = false;
-    private bool _initializing = false;
-    #endregion
+    public GameObject? SilkPrefab { get; private set; }
+    public GameObject? CrossSlashTemplate { get; private set; }
 
-    #region Lifecycle
     private void Awake()
     {
-        SceneManager.activeSceneChanged += OnSceneChanged;
-        CreateAssetPool();
+        _assetPool = new GameObject("AssetPool");
+        _assetPool.transform.SetParent(transform, false);
+        _assetPool.SetActive(false);
         StartCoroutine(Initialize());
     }
 
-    private void OnDestroy()
-    {
-        SceneManager.activeSceneChanged -= OnSceneChanged;
-    }
+    public bool IsInitialized() => _initialized;
+    public bool HasMissingAssets() => SilkPrefab == null ||
+        (ChangeReaper.WantsCrossSlash && CrossSlashTemplate == null && !_loadingSlash);
 
-    private void OnSceneChanged(Scene oldScene, Scene newScene)
-    {
-        // 返回主菜单时清理 AssetPool
-        if (newScene.name == "Menu_Title")
-        {
-            CleanupAssetPool();
-        }
-    }
-    #endregion
-
-    #region AssetPool
-    /// <summary>
-    /// 创建 AssetPool 子物体
-    /// </summary>
-    private void CreateAssetPool()
-    {
-        var existing = transform.Find("AssetPool");
-        if (existing != null)
-        {
-            _assetPool = existing.gameObject;
-            return;
-        }
-
-        _assetPool = new GameObject("AssetPool");
-        _assetPool.transform.SetParent(transform);
-        _assetPool.SetActive(false);
-    }
-
-    /// <summary>
-    /// 清理 AssetPool 中的所有子物体
-    /// </summary>
-    public void CleanupAssetPool()
-    {
-        if (_assetPool == null) return;
-
-        // Ensure we can re-initialize cleanly next time (e.g. after returning to title).
-        // Stop any ongoing initialization coroutine(s).
-        StopAllCoroutines();
-        _initializing = false;
-
-        int count = _assetPool.transform.childCount;
-        for (int i = count - 1; i >= 0; i--)
-        {
-            Destroy(_assetPool.transform.GetChild(i).gameObject);
-        }
-
-        _cachedPrefabs.Clear();
-        _loadedAssets.Clear();
-        _initialized = false;
-    }
-
-    /// <summary>
-    /// 存储预制体到 AssetPool
-    /// </summary>
-    public void StorePrefabInPool(string name, GameObject prefab)
-    {
-        if (_assetPool == null) return;
-
-        prefab.transform.SetParent(_assetPool.transform);
-        prefab.SetActive(false);
-        _cachedPrefabs[name] = prefab;
-    }
-
-    /// <summary>
-    /// 从 AssetPool 获取缓存的预制体
-    /// </summary>
-    public GameObject GetCachedPrefab(string name)
-    {
-        return _cachedPrefabs.TryGetValue(name, out var prefab) ? prefab : null!;
-    }
-
-    /// <summary>
-    /// 检查预制体是否已缓存
-    /// </summary>
-    public bool IsPrefabCached(string name)
-    {
-        return _cachedPrefabs.ContainsKey(name) && _cachedPrefabs[name] != null;
-    }
-    #endregion
-
-    #region Global Asset Loading
-    /// <summary>
-    /// 初始化 - 从已加载的 AssetBundle 中查找资源
-    /// </summary>
     public IEnumerator Initialize()
     {
-        if (_initialized || _initializing) yield break;
+        if (_initializing) yield break;
         _initializing = true;
-
-        Log.Info("AssetManager initializing...");
-
-        // 等待一帧确保游戏 AssetBundle 已加载
         yield return null;
-
-        // 从所有已加载的 AssetBundle 中查找需要的资源
-        LoadAssetsFromBundles();
-
-        _initialized = true;
-        _initializing = false;
-        Log.Info($"AssetManager initialized with {_loadedAssets.Count} assets");
+        try
+        {
+            if (SilkPrefab == null)
+                SilkPrefab = FindLoaded(SilkName, SilkPath, _inspectedSilkBundles);
+        }
+        finally
+        {
+            _initializing = false;
+            _initialized = true;
+        }
+        RefreshReaper();
     }
 
-    /// <summary>
-    /// 从已加载的 AssetBundle 中加载资源
-    /// </summary>
-    private void LoadAssetsFromBundles()
+    public void RequestCrossSlash()
     {
-        _loadedAssets.Clear();
+        if (CrossSlashTemplate != null || _loadingSlash || !ChangeReaper.WantsCrossSlash ||
+            Time.realtimeSinceStartup < _retryAt) return;
 
-        foreach (var bundle in AssetBundle.GetAllLoadedAssetBundles())
+        _loadingSlash = true;
+        StartCoroutine(LoadCrossSlash());
+    }
+
+    private IEnumerator LoadCrossSlash()
+    {
+        try
         {
-            if (bundle == null) continue;
+            var location = CrossSlashLocation.Resolve();
+            if (location != null)
+            {
+                _crossSlashHandle = Addressables.LoadAssetAsync<GameObject>(location);
+                Log.Debug($"正在请求十字斩，目录依赖数 {location.Dependencies?.Count ?? 0}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"十字斩资源请求失败。{ex.Message}");
+        }
 
+        // 不阻塞输入或原版蓄力。即使没有目录项也延迟一帧，避免递归刷新。
+        if (_crossSlashHandle.IsValid()) yield return _crossSlashHandle;
+        else yield return null;
+
+        _loadingSlash = false;
+        // 申请期间可切换纹章或关闭开关。旧请求不得重新挂上攻击动作。
+        if (!ChangeReaper.WantsCrossSlash || GetComponent<ChangeReaper>() == null)
+        {
+            ReleaseSlash();
+            yield break;
+        }
+
+        GameObject? source = null;
+        if (_crossSlashHandle.IsValid() && _crossSlashHandle.Status == AsyncOperationStatus.Succeeded)
+            source = _crossSlashHandle.Result;
+        if (source == null)
+        {
+            ReleaseSlash();
+            // 旧目录或其他模组改变了打包方式时，兼容已加载的同名预制体。
+            source = FindLoaded(CrossSlashLocation.Name, CrossSlashLocation.Path);
+        }
+        if (source == null)
+        {
+            _retryAt = Time.realtimeSinceStartup + 1f;
+            Log.Warn("暂时无法取得十字斩，保留原版蓄力攻击，后续换场景或换装时重试。");
+            yield break;
+        }
+
+        try
+        {
+            // 先放在禁用的根节点下，避免模板触发 OnEnable、音效或伤害。
+            var template = Instantiate(source, _assetPool.transform, false);
+            template.SetActive(false);
+            template.name = "Song Knight CrossSlash Cached";
+            CrossSlashTemplate = template;
+        }
+        catch (Exception ex)
+        {
+            ReleaseSlash();
+            _retryAt = Time.realtimeSinceStartup + 1f;
+            Log.Warn($"十字斩模板创建失败，保留原版蓄力攻击。{ex}");
+            yield break;
+        }
+
+        Log.Info(_crossSlashHandle.IsValid() ? "十字斩已通过 Addressables 加载。" : "已复用游戏中的十字斩。");
+        RefreshReaper();
+    }
+
+    private void RefreshReaper()
+    {
+        var changes = GetComponent<ChangeReaper>();
+        if (changes != null) changes.ApplyAllChanges();
+    }
+
+    private static GameObject? FindLoaded(string name, string path, HashSet<int>? inspected = null)
+    {
+        var bundles = AssetBundle.GetAllLoadedAssetBundles();
+        foreach (var bundle in bundles)
+        {
+            if (bundle == null || bundle.isStreamedSceneAssetBundle) continue;
             try
             {
-                var assetPaths = bundle.GetAllAssetNames();
-                if (assetPaths == null) continue;
-
-                foreach (var path in assetPaths)
+                if (!bundle.Contains(path)) continue;
+                var hit = bundle.LoadAsset<GameObject>(path);
+                if (hit != null) return hit;
+            }
+            catch (Exception ex) { Log.Debug($"读取 {name} 失败。{ex.Message}"); }
+        }
+        // 仅在完整路径失效时按精确文件名兼容旧版资源路径。
+        foreach (var bundle in bundles)
+        {
+            if (bundle == null || bundle.isStreamedSceneAssetBundle ||
+                (inspected != null && !inspected.Add(bundle.GetInstanceID()))) continue;
+            try
+            {
+                foreach (var entry in bundle.GetAllAssetNames())
                 {
-                    string assetName = Path.GetFileNameWithoutExtension(path);
-
-                    // 检查是否是我们需要的资源
-                    foreach (var required in RequiredAssets)
-                    {
-                        if (assetName.Contains(required, StringComparison.OrdinalIgnoreCase))
-                        {
-                            var asset = bundle.LoadAsset<GameObject>(path);
-                            if (asset != null && !_loadedAssets.ContainsKey(required))
-                            {
-                                _loadedAssets[required] = asset;
-                            }
-                            break;
-                        }
-                    }
+                    if (!string.Equals(Path.GetFileNameWithoutExtension(entry), name, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    var hit = bundle.LoadAsset<GameObject>(entry);
+                    if (hit != null) return hit;
                 }
             }
-            catch (Exception e)
-            {
-                Log.Error($"Error processing bundle: {e.Message}");
-            }
+            catch (Exception ex) { Log.Debug($"跳过资源包 {bundle.name}。{ex.Message}"); }
         }
+        return null;
     }
 
-    /// <summary>
-    /// 获取全局资源
-    /// </summary>
-    public T Get<T>(string assetName) where T : Object
+    public void CleanupAssetPool()
     {
-        // 先尝试从缓存获取
-        if (_loadedAssets.TryGetValue(assetName, out var cached))
-        {
-            return cached as T;
-        }
-
-        // 如果没有，尝试重新加载
-        Log.Warn($"Asset '{assetName}' not in cache, reloading...");
-        LoadAssetsFromBundles();
-
-        if (_loadedAssets.TryGetValue(assetName, out cached))
-        {
-            return cached as T;
-        }
-
-        Log.Error($"Asset '{assetName}' not found");
-        return null!;
+        StopAllCoroutines();
+        _initializing = _initialized = _loadingSlash = false;
+        _retryAt = 0f;
+        SilkPrefab = null;
+        _inspectedSilkBundles.Clear();
+        if (CrossSlashTemplate != null) Destroy(CrossSlashTemplate);
+        CrossSlashTemplate = null;
+        ReleaseSlash();
     }
 
-    /// <summary>
-    /// 获取所有已加载的资源名称
-    /// </summary>
-    public IEnumerable<string> GetAllAssetNames() => _loadedAssets.Keys;
+    // 普通切场及临时换装期间保留本局引用，防止仍在播放的特效丢材质。
+    // 只释放自己申请的句柄，绝不手动卸载游戏持有的共享包。
+    private void ReleaseSlash()
+    {
+        if (_crossSlashHandle.IsValid()) Addressables.Release(_crossSlashHandle);
+        _crossSlashHandle = default;
+    }
 
-    /// <summary>
-    /// 检查是否已初始化
-    /// </summary>
-    public bool IsInitialized() => _initialized;
-    #endregion
+    private void OnDestroy() => ReleaseSlash();
 }

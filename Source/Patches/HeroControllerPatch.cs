@@ -91,6 +91,8 @@ namespace ReaperBalance.Source.Patches
 
             try
             {
+                // 未进入收割状态时原版返回 0，不能凭空生成丝球。
+                if (__result <= 0) return;
                 int originalResult = __result;
                 
                 // 应用倍率

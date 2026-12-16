@@ -1,0 +1,9 @@
+{
+    "name": "ReaperBalance",
+    "description": "Improve Reaper Crest with a configurable Cross Slash, silk attraction and critical hits. Press F8 for settings.",
+    "version_number": "0.2.4",
+    "dependencies": [
+        "silksong_modding-BepInExPack_Silksong-1.0.3"
+    ],
+    "website_url": "https://github.com/xieedechunniunai/ReaperBalance"
+}

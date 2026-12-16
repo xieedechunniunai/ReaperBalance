@@ -9,7 +9,7 @@ ReaperBalance 是一款针对 Silksong 收割者纹章（Reaper Crest）的增�
 ## 主要功能
 
 ### 战斗增强
-- **十字斩蓄力攻击** - 蓄力后释放强力的十字形斩击，可调整大小和伤害
+- **十字斩蓄力攻击** - 装备收割者纹章并开启十字斩后，会自动加载招式，无需先到圣堡。可调整大小和伤害。
 - **攻击伤害提升** - 普通攻击和下劈攻击的伤害倍率可独立调整
 - **眩晕值加成** - 所有攻击的眩晕效果更强，更容易打断敌人
 
@@ -26,18 +26,15 @@ ReaperBalance 是一款针对 Silksong 收割者纹章（Reaper Crest）的增�
 ## 安装方法
 
 ### 前置依赖
-- [BepInEx](https://github.com/BepInEx/BepInEx) - 模组加载框架
-- [ModMenu](https://thunderstore.io/c/hollow-knight-silksong/p/silksong_modding/ModMenu/) - 游戏内配置菜单（[GitHub](https://github.com/silksong-modding/Silksong.ModMenu)）
+- [silksong_modding-BepInExPack_Silksong 1.0.3](https://thunderstore.io/c/hollow-knight-silksong/p/silksong_modding/BepInExPack_Silksong/)
 
 ### 安装步骤
-1. 安装 BepInEx 框架
-2. 安装 ModMenu 模组
-3. 将 `ReaperBalance.dll` 放入 `BepInEx/plugins` 目录
-4. 启动游戏即可
+1. 安装上述前置。
+2. 将 `ReaperBalance.dll` 放入 `BepInEx/plugins` 目录，启动游戏。
 
 ## 配置说明
 
-在游戏内通过 **Mod Options** 菜单配置（支持中英文切换），或编辑 `BepInEx/config/ReaperBalance.cfg` 文件。
+按 **F8** 打开内置中英文配置面板，或编辑 `BepInEx/config/ReaperBalance.cfg` 中的 `ConfigPanelKey` 改键。已安装 ModMenu 时也可以在 Mod Options 里修改配置。
 
 ### 通用设置
 | 配置项 | 说明 | 默认值 |
@@ -89,8 +86,7 @@ Source/
 ├── Log.cs                       # 日志系统
 ├── Behaviours/
 │   └── ChangeReaper.cs          # 核心功能组件
-├── ModMenu/
-│   └── ReaperBalancePaginatedMenuScreen.cs  # 分页菜单界面
+├── Menu.cs                      # 内置配置面板
 └── Patches/
     ├── HeroControllerPatch.cs   # HeroController 补丁
     └── HealthManagerCritPatch.cs # 暴击系统补丁
@@ -101,7 +97,7 @@ Source/
 ### Plugin.cs
 - 插件入口点，BepInEx 配置初始化
 - Harmony 补丁注册
-- ModMenu 界面构建
+- 配置变更监听
 - 场景切换监听和组件生命周期管理
 
 ### ChangeReaper.cs
@@ -127,11 +123,11 @@ Source/
 
 ## 开发环境
 
-- Unity 6000.0.50
+- Unity 6000.0.61
 - .NET Standard 2.1
 - BepInEx 5.x
 - HarmonyX
-- Silksong.ModMenu
+- Silksong.GameLibs 1.2.0-silksong1.0.30000
 
 ## 许可证
 
@@ -148,7 +144,7 @@ ReaperBalance is an enhancement mod for Silksong's Reaper Crest. When equipped, 
 ## Main Features
 
 ### Combat Enhancement
-- **Cross Slash Charge Attack** - Release a powerful cross-shaped slash after charging
+- **Cross Slash Charge Attack** - Equip the Reaper Crest and enable Cross Slash to load the attack automatically, even before visiting the Citadel.
 - **Attack Damage Boost** - Independent damage multipliers for normal and down slash attacks
 - **Stun Bonus** - Stronger stun effects on all attacks
 
@@ -165,18 +161,15 @@ ReaperBalance is an enhancement mod for Silksong's Reaper Crest. When equipped, 
 ## Installation
 
 ### Dependencies
-- [BepInEx](https://github.com/BepInEx/BepInEx) - Mod loading framework
-- [ModMenu](https://thunderstore.io/c/hollow-knight-silksong/p/silksong_modding/ModMenu/) - In-game configuration menu ([GitHub](https://github.com/silksong-modding/Silksong.ModMenu))
+- [silksong_modding-BepInExPack_Silksong 1.0.3](https://thunderstore.io/c/hollow-knight-silksong/p/silksong_modding/BepInExPack_Silksong/)
 
-### Steps
-1. Install BepInEx framework
-2. Install ModMenu mod
-3. Place `ReaperBalance.dll` into `BepInEx/plugins` directory
-4. Launch the game
+### Installation
+1. Install the dependency above.
+2. Place ReaperBalance.dll in BepInEx/plugins and launch the game.
 
 ## Configuration
 
-Configure through the in-game **Mod Options** menu (supports Chinese/English), or edit `BepInEx/config/ReaperBalance.cfg`.
+Press **F8** for the built-in panel. Change ConfigPanelKey in BepInEx/config/ReaperBalance.cfg to rebind it. ModMenu users can also use Mod Options.
 
 ### General Settings
 | Option | Description | Default |
